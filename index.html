@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Bot UI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            overflow: hidden;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .neon-glow {
+            text-shadow: 0 0 5px rgba(0, 255, 255, 0.8), 0 0 10px rgba(0, 255, 255, 0.6), 0 0 15px rgba(0, 255, 255, 0.4);
+        }
+        .neon-border {
+            border: 1px solid transparent;
+            box-shadow: 0 0 10px rgba(147, 51, 234, 0.5), 0 0 20px rgba(147, 51, 234, 0.3);
+        }
+        .glow-pulse {
+            animation: glowPulse 2s infinite;
+        }
+        .scale-in {
+            animation: scaleIn 0.8s ease-out;
+        }
+        .shimmer {
+            animation: shimmer 2s infinite;
+        }
+        @keyframes glowPulse {
+            0% { box-shadow: 0 0 5px rgba(0, 255, 255, 0.5), 0 0 10px rgba(0, 255, 255, 0.3); }
+            50% { box-shadow: 0 0 15px rgba(0, 255, 255, 0.8), 0 0 30px rgba(0, 255, 255, 0.5); }
+            100% { box-shadow: 0 0 5px rgba(0, 255, 255, 0.5), 0 0 10px rgba(0, 255, 255, 0.3); }
+        }
+        @keyframes scaleIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes shimmer {
+            0% { text-shadow: 0 0 5px rgba(236, 72, 153, 0.5); }
+            50% { text-shadow: 0 0 15px rgba(236, 72, 153, 0.8), 0 0 25px rgba(236, 72, 153, 0.5); }
+            100% { text-shadow: 0 0 5px rgba(236, 72, 153, 0.5); }
+        }
+        audio::-webkit-media-controls-panel {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            color: #00f0ff;
+        }
+        audio::-webkit-media-controls-play-button,
+        audio::-webkit-media-controls-timeline,
+        audio::-webkit-media-controls-current-time-display,
+        audio::-webkit-media-controls-time-remaining-display {
+            color: #00f0ff;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6">
+    <div class="glass p-10 rounded-2xl w-full max-w-md scale-in">
+        <h1 class="text-4xl font-bold text-center text-cyan-300 mb-8 neon-glow">Voice Bot</h1>
+        <button id="recordButton" class="w-full bg-gradient-to-r from-cyan-500 to-purple-600 text-white py-4 px-6 rounded-xl hover:from-cyan-600 hover:to-purple-700 transition-all duration-300 mb-8 text-lg font-semibold glow-pulse">
+            Start Recording
+        </button>
+        <div id="status" class="text-gray-400 mb-8 text-center text-sm italic"></div>
+        <div class="mb-8 transform transition-all hover:-translate-y-1">
+            <h2 class="text-xl font-semibold text-pink-300 mb-3 shimmer">Transcription</h2>
+            <div id="transcription" class="bg-black bg-opacity-30 p-5 rounded-lg text-gray-200 min-h-[80px] neon-border"></div>
+        </div>
+        <div class="mb-8 transform transition-all hover:-translate-y-1">
+            <h2 class="text-xl font-semibold text-pink-300 mb-3 shimmer">AI Response</h2>
+            <div id="aiResponse" class="bg-black bg-opacity-30 p-5 rounded-lg text-gray-200 min-h-[80px] neon-border"></div>
+        </div>
+        <div class="transform transition-all hover:-translate-y-1">
+            <h2 class="text-xl font-semibold text-pink-300 mb-3 shimmer">Audio Response</h2>
+            <audio id="audioPlayer" controls class="w-full rounded-lg"></audio>
+        </div>
+    </div>
+
+    <script>
+        const recordButton = document.getElementById('recordButton');
+        const status = document.getElementById('status');
+        const transcription = document.getElementById('transcription');
+        const aiResponse = document.getElementById('aiResponse');
+        const audioPlayer = document.getElementById('audioPlayer');
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+
+        // Replace with your Gemini API key
+        const GEMINI_API_KEY = 'AIzaSyBW5KsqlIqIw0p43D25uifNIZ-m8TQh5nw'; // Add your Gemini API key
+        const ELEVENLABS_API_KEY = 'sk_f7fba9fb87b9ab6eb491de4fd87aafcf00c9341d34066f95';
+
+        // Request microphone permission and set up MediaRecorder
+        async function setupRecorder() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/mp3' });
+                    await sendAudioToElevenLabs(audioBlob);
+                    stream.getTracks().forEach(track => track.stop());
+                };
+            } catch (err) {
+                console.error('Error accessing microphone:', err);
+                status.textContent = 'Error accessing microphone';
+            }
+        }
+
+        // Send audio file to ElevenLabs API (Speech-to-Text)
+        async function sendAudioToElevenLabs(audioBlob) {
+            status.textContent = 'Processing audio...';
+            const formData = new FormData();
+            formData.append('model_id', 'scribe_v1');
+            formData.append('file', audioBlob, 'recording.mp3');
+
+            try {
+                const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+                    method: 'POST',
+                    headers: {
+                        'Xi-Api-Key': ELEVENLABS_API_KEY
+                    },
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`ElevenLabs API request failed: ${response.statusText}`);
+                }
+
+                const result = await response.json();
+                transcription.textContent = result.text || 'No transcription available';
+                status.textContent = 'Fetching AI response...';
+                await sendTextToGemini(result.text);
+            } catch (err) {
+                console.error('Error processing audio:', err);
+                status.textContent = 'Error processing audio';
+                transcription.textContent = '';
+                aiResponse.textContent = '';
+                audioPlayer.src = '';
+            }
+        }
+
+        // Send transcribed text to Gemini API
+        async function sendTextToGemini(text) {
+            const requestBody = {
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [{ text: 'hey how are you' }]
+                    },
+                    {
+                        role: 'model',
+                        parts: [
+                            {
+                                text: 'Hey there! I\'m doing well, thanks for asking. I\'m ready to help with whatever you need.\n\nWhat can I do for you today?'
+                            }
+                        ]
+                    },
+                    {
+                        role: 'user',
+                        parts: [{ text: text }]
+                    }
+                ],
+                generationConfig: {
+                    responseMimeType: 'text/plain'
+                }
+            };
+
+            try {
+                const response = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(requestBody)
+                    }
+                );
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(`Gemini API request failed: ${response.status} - ${errorText}`);
+                }
+
+                const result = await response.json();
+                console.log('Gemini API response:', JSON.stringify(result, null, 2));
+                const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || 'No response available';
+                aiResponse.textContent = generatedText;
+                status.textContent = 'Generating audio response...';
+                await textToSpeech(generatedText);
+            } catch (err) {
+                console.error('Error fetching Gemini response:', err.message);
+                status.textContent = `Error fetching AI response: ${err.message}`;
+                aiResponse.textContent = '';
+                audioPlayer.src = '';
+            }
+        }
+
+        // Send Gemini response text to ElevenLabs Text-to-Speech API and play the audio
+        async function textToSpeech(text) {
+            const requestBody = {
+                text: text,
+                model_id: 'eleven_multilingual_v2'
+            };
+
+            try {
+                const response = await fetch(
+                    'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128',
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'xi-api-key': ELEVENLABS_API_KEY
+                        },
+                        body: JSON.stringify(requestBody)
+                    }
+                );
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(`ElevenLabs TTS API request failed: ${response.status} - ${errorText}`);
+                }
+
+                const audioBlob = await response.blob();
+                const audioUrl = URL.createObjectURL(audioBlob);
+                audioPlayer.src = audioUrl;
+                audioPlayer.play();
+                status.textContent = '';
+            } catch (err) {
+                console.error('Error generating audio:', err.message);
+                status.textContent = `Error generating audio: ${err.message}`;
+                audioPlayer.src = '';
+            }
+        }
+
+        // Toggle recording
+        recordButton.addEventListener('click', async () => {
+            if (!isRecording) {
+                await setupRecorder();
+                if (mediaRecorder) {
+                    mediaRecorder.start();
+                    isRecording = true;
+                    recordButton.textContent = 'Stop Recording';
+                    recordButton.classList.remove('bg-gradient-to-r', 'from-cyan-500', 'to-purple-600', 'hover:from-cyan-600', 'hover:to-purple-700');
+                    recordButton.classList.add('bg-gradient-to-r', 'from-red-500', 'to-pink-600', 'hover:from-red-600', 'hover:to-pink-700');
+                    status.textContent = 'Recording...';
+                    transcription.textContent = '';
+                    aiResponse.textContent = '';
+                    audioPlayer.src = '';
+                }
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                recordButton.textContent = 'Start Recording';
+                recordButton.classList.remove('bg-gradient-to-r', 'from-red-500', 'to-pink-600', 'hover:from-red-600', 'hover:to-pink-700');
+                recordButton.classList.add('bg-gradient-to-r', 'from-cyan-500', 'to-purple-600', 'hover:from-cyan-600', 'hover:to-purple-700');
+                status.textContent = '';
+            }
+        });
+    </script>
+</body>
+</html>
